@@ -1,0 +1,42 @@
+<!doctype html>
+<html lang="fr">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="description" content="Assistant informatif pour préparer une recherche immobilière au Maroc.">
+<title>Maroc Immo Agent — Assistant immobilier</title>
+<style>
+:root{color-scheme:dark;--bg:#0b1220;--panel:#17243a;--line:#2d405e;--text:#f3f7ff;--muted:#aebbd0;--accent:#5eead4}
+*{box-sizing:border-box}body{margin:0;background:linear-gradient(140deg,#0b1220,#10253a);color:var(--text);font:16px/1.65 system-ui,sans-serif}
+main{width:min(850px,calc(100% - 30px));margin:45px auto}.hero{text-align:center;margin-bottom:28px}h1{font-size:clamp(2rem,6vw,3.2rem);margin:8px 0;color:var(--accent)}.hero p,.muted{color:var(--muted)}
+.card{background:var(--panel);border:1px solid var(--line);border-radius:18px;padding:22px;margin:16px 0}
+textarea{width:100%;min-height:120px;padding:13px;border-radius:10px;border:1px solid var(--line);background:#0c1728;color:var(--text);font:inherit;resize:vertical}
+button{padding:12px 18px;border:0;border-radius:10px;background:#0f9f91;color:white;font-weight:700;cursor:pointer;margin-top:12px}
+button:disabled{opacity:.6;cursor:wait}.reply{white-space:pre-wrap;overflow-wrap:anywhere;background:#0c1728;border:1px solid var(--line);padding:16px;border-radius:10px;margin-top:16px;display:none}
+.notice{font-size:13px;color:#f3dba5;border-left:3px solid #eab308;padding-left:12px}
+</style>
+</head>
+<body><main>
+<header class="hero"><div>🇲🇦 ASSISTANT IMMOBILIER</div><h1>Maroc Immo Agent</h1><p>Prépare ta recherche de location ou d’achat au Maroc avec des conseils structurés et des questions utiles.</p></header>
+<section class="card">
+<h2>Pose ta question</h2><p class="muted">Précise la ville, le type de logement, ton budget et tes critères. Ne partage aucune donnée personnelle sensible.</p>
+<textarea id="message" maxlength="2000" placeholder="Ex. Je cherche un studio meublé à Salé, budget maximum 3 000 DH par mois..."></textarea>
+<button id="send">Demander à l’assistant</button><div id="reply" class="reply" aria-live="polite"></div>
+</section>
+<section class="card"><h2>Ce que l’assistant peut faire</h2><ul><li>Préparer une checklist de recherche et de visite.</li><li>Expliquer les termes courants d'une location ou d'un achat.</li><li>Aider à comparer un budget et des critères.</li><li>Rédiger un message de prise de contact avec une agence.</li></ul><p class="notice">Limite importante : cet assistant n’accède pas aux annonces en direct et ne confirme ni disponibilité ni prix réels. Vérifie chaque information auprès du propriétaire ou de l’agence. Les réponses IA peuvent contenir des erreurs.</p></section>
+<footer class="muted">Maroc Immo Agent · Outil informatif · Pas de conseil juridique ou financier.</footer>
+</main>
+<script>
+const send=document.getElementById('send'), input=document.getElementById('message'), reply=document.getElementById('reply');
+send.addEventListener('click',async()=>{
+ const message=input.value.trim();
+ if(message.length<10){alert('Ajoute une question plus précise (10 caractères minimum).');return;}
+ send.disabled=true;send.textContent='Réponse en cours…';reply.style.display='block';reply.textContent='Connexion à l’assistant…';
+ try{
+  const response=await fetch('/api/chat',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({message})});
+  const data=await response.json();
+  if(!response.ok) throw new Error(data.error||'Erreur de service.');
+  reply.textContent=data.reply+'\n\n— Réponse IA indicative. Aucune annonce en direct n’a été vérifiée.';
+ }catch(error){reply.textContent=error.message;}
+ finally{send.disabled=false;send.textContent='Demander à l’assistant';}
+});
+</script></body></html>
