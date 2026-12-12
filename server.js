@@ -1,56 +1,89 @@
 const express = require('express');
-const cors = require('cors');
+const path = require('path');
 
 const app = express();
-app.use(cors());
-app.use(express.json());
+const PORT = Number(process.env.PORT || 3000);
+const MODEL = process.env.GEMINI_MODEL || 'gemini-3.8-flash';
+const API_URL = `https://generativelanguage.googleapis.com/v1beta/models/${MODEL}:generateContent`;
 
-const PORT = process.env.PORT || 3000;
+app.disable('x-powered-by');
+app.set('trust proxy', 1);
+app.use(express.json({ limit: '20kb' }));
 
-const SYSTEM_PROMPT = `
-Tu es un agent immobilier expert au Maroc (Maroc Immo Agent).
-Ton rôle est d'aider les utilisateurs à estimer, chercher et comprendre le marché immobilier marocain 
-(villes: Casablanca, Rabat, Marrakech, Agadir, Tanger, Fès, etc.).
-Sois précis, poli et exprime les prix en MAD (Dirhams marocains).
-`;
+const SYSTEM_PROMPT = [
+  'Tu es Maroc Immo Agent, un assistant informatif sur la location et l’achat immobilier au Maroc.',
+  'Réponds en français clair, en MAD, et demande la ville et le budget si nécessaire.',
+  'Tu ne disposes pas d’annonces immobilières en direct : ne prétends jamais avoir vérifié une disponibilité, un prix ou un logement.',
+  'Distingue clairement les estimations générales des faits vérifiés. Encourage l’utilisateur à vérifier les contrats, frais, titres et informations auprès de professionnels compétents.',
+  'Ne demande jamais de mots de passe, coordonnées bancaires ou documents d’identité.'
+].join(' ');
 
-app.get('/', (req, res) => {
-  res.json({ status: "OK", message: "Maroc Immo Agent est opérationnel (0 DH) !" });
-});
+const buckets = new Map();
+function allowRequest(key) {
+  const now = Date.now();
+  const current = buckets.get(key);
+  if (!current || now - current.startedAt >= 60_000) {
+    buckets.set(key, { startedAt: now, count: 1 });
+    return true;
+  }
+  current.count += 1;
+  return current.count <= 20;
+}
+
+app.get('/healthz', (_req, res) => res.json({ status: 'ok' }));
+app.get('/', (_req, res) => res.sendFile(path.join(__dirname, 'index.html')));
 
 app.post('/api/chat', async (req, res) => {
-  const { message } = req.body;
+  const message = typeof req.body?.message === 'string' ? req.body.message.trim() : '';
+  if (message.length < 10 || message.length > 2000) {
+    return res.status(400).json({ error: 'Écris une question de 10 à 2 000 caractères.' });
+  }
 
-  if (!message) {
-    return res.status(400).json({ error: "Le message est requis." });
+  const ip = req.ip || req.socket.remoteAddress || 'unknown';
+  if (!allowRequest(ip)) {
+    return res.status(429).json({ error: 'Limite temporaire atteinte. Réessaie dans une minute.' });
+  }
+
+  const apiKey = process.env.GEMINI_API_KEY;
+  if (!apiKey) {
+    return res.status(503).json({ error: 'Assistant IA indisponible : la clé API n’est pas configurée.' });
   }
 
   try {
-    const apiKey = process.env.GEMINI_API_KEY;
-    if (!apiKey) {
-      return res.status(500).json({ error: "Clé API non configurée." });
-    }
-
-    const response = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent?key=${apiKey}`, {
+    const response = await fetch(API_URL, {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
+      headers: {
+        'Content-Type': 'application/json',
+        'x-goog-api-key': apiKey
+      },
       body: JSON.stringify({
-        contents: [
-          { role: 'user', parts: [{ text: `${SYSTEM_PROMPT}\n\nUser: ${message}` }] }
-        ]
+        systemInstruction: { parts: [{ text: SYSTEM_PROMPT }] },
+        contents: [{ role: 'user', parts: [{ text: message }] }],
+        generationConfig: { temperature: 0.35, maxOutputTokens: 900 }
       })
     });
 
-    const data = await response.json();
-    const reply = data.candidates?.[0]?.content?.parts?.[0]?.text || "Désolé, je n'ai pas pu traiter la demande.";
+    if (!response.ok) {
+      console.error('Gemini API returned status:', response.status);
+      return res.status(502).json({ error: 'Le service IA est temporairement indisponible.' });
+    }
 
-    res.json({ reply });
+    const data = await response.json();
+    const reply = data.candidates?.[0]?.content?.parts
+      ?.map(part => part.text || '')
+      .join('\n')
+      .trim();
+
+    if (!reply) {
+      return res.status(502).json({ error: 'Aucune réponse exploitable reçue. Reformule ta question.' });
+    }
+    return res.json({ reply, model: MODEL, liveListings: false });
   } catch (error) {
-    console.error(error);
-    res.status(500).json({ error: "Erreur serveur." });
+    console.error('Chat request failed:', error.message);
+    return res.status(502).json({ error: 'Impossible de contacter le service IA pour le moment.' });
   }
 });
 
 app.listen(PORT, () => {
-  console.log(`Agent démarré sur le port ${PORT}`);
+  console.log(`Maroc Immo Agent listening on port ${PORT}`);
 });
