@@ -1,13 +1,16 @@
 {
   "name": "maroc-immo-agent",
-  "version": "1.0.0",
-  "description": "Agent IA Immobilier Marocain gratuit",
+  "version": "1.1.0",
+  "description": "Assistant informatif immobilier marocain",
   "main": "server.js",
   "scripts": {
-    "start": "node server.js"
+    "start": "node server.js",
+    "test": "node --test"
+  },
+  "engines": {
+    "node": ">=20"
   },
   "dependencies": {
-    "cors": "^2.8.5",
-    "express": "^4.19.2"
+    "express": "^4.21.2"
   }
 }
